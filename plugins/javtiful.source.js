@@ -13,15 +13,16 @@
  *   4. 播放：src 是站点相对路径，站内 302 到 https://cdn.jav.si/v/token=…
  *      —— 该 CDN 由 Cloudflare 机器人管理挡非浏览器客户端：同一个 token，
  *      浏览器（Plyr/hls 子资源请求）206 video/mp4，curl / reqwest 一律 403。
- *      所以插件给出 kind:"web" 的播放页，宿主用内置 WebView 打开，
- *      让站点自己的 Plyr + hls.js 出流；不经过宿主 HTTP 客户端。
+ *      所以插件把流标记为 fetch:"browser"：宿主用隐藏的真实浏览器代取字节
+ *      （页内 fetch + Range，实测 1 MiB / 962 ms、206 video/mp4），再经本地媒体服务
+ *      交给应用内播放器；page 字段给出同源页面上下文。
  *
  * 站点不用 Cloudflare 托管挑战，也不需要登录；cookie 由宿主 Cookie 罐自动维护。
  */
 export const meta = {
   id: 'javtiful.source',
   name: 'Javtiful',
-  version: '1.4.0',
+  version: '1.5.0',
   protocol: 1,
   kind: 'source',
   description: 'Javtiful（javtiful.com）：分区目录（有码/无码/减码/最新 + 分类/频道/女优）、搜索、详情与签名 MP4 播放。',
@@ -282,16 +283,30 @@ export default hg => {
       async resolvePlayback(params, ctx) {
         const mediaId = text(params && params.mediaId);
         if (!/^\d+$/.test(mediaId)) throw new hg.PluginError('INVALID_ARGUMENT', '缺少作品 ID');
-        // 先确认这一集还在、能取址（取不到说明需要登录或已下架），再交给外部播放。
         const sources = await playSources(mediaId, ctx);
-        if (!sources.length) throw new hg.PluginError('CONTENT_LOCKED', '站点没有返回可播放地址');
-        return {
-          streams: [{
-            url: abs(`/zh/video/${encodeURIComponent(mediaId)}`),
-            kind: 'web',
-            label: '内置浏览器播放',
-          }],
-        };
+        const page = abs(`/zh/video/${encodeURIComponent(mediaId)}`);
+
+        const streams = [];
+        const seen = new Set();
+        for (const src of sources) {
+          const url = abs(text(src && src.src));
+          if (!url || seen.has(url)) continue;
+          seen.add(url);
+          const stream = {
+            url,
+            kind: 'media',
+            format: /[?&]m3u8(\?|$)/i.test(url) ? 'hls' : 'progressive',
+            label: text(src.label) || '播放',
+            // CDN 只认浏览器指纹：交给宿主用隐藏的真实浏览器代取字节。
+            fetch: 'browser',
+            page,
+          };
+          const size = Number(src.size);
+          if (Number.isFinite(size) && size > 0) stream.height = size;
+          streams.push(stream);
+        }
+        if (!streams.length) throw new hg.PluginError('CONTENT_LOCKED', '站点没有返回可播放地址');
+        return { streams };
       },
 
     },

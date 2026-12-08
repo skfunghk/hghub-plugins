@@ -5,8 +5,8 @@
     {
       "id": "javtiful.source",
       "name": "Javtiful",
-      "version": "1.4.0",
-      "description": "Javtiful（javtiful.com）：分区目录、搜索、详情；播放走宿主内置浏览器（站点 CDN 只接受浏览器指纹）",
+      "version": "1.5.0",
+      "description": "Javtiful（javtiful.com）：分区目录、搜索、详情；媒体字节由宿主浏览器代取，应用内播放",
       "url": "plugins/javtiful.source.js"
     },
     {
