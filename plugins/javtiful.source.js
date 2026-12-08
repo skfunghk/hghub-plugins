@@ -5,8 +5,9 @@
  *   1. 列表：/zh/videos?page=N、/zh/search?q=、/zh/{censored|uncensored|reducing-mosaic}
  *      → article.video-card / a.video-card__title / img[data-front-lazy-src]
  *   2. 详情：GET /zh/video/{id}（301 到 /zh/video/{id}/{slug}，宿主自动跟随）
- *      → <script id="watch-config" type="application/json"> 里的 playback.ticket
- *   3. 取址：POST {playback.endpoint}，form 体 ticket=…，
+ *      → <script id="watch-config" type="application/json"> 里的 playback.endpoint
+ *        （2026-11-29 起站点不再下发 playback.ticket，POST 空 body 即可）
+ *   3. 取址：POST {playback.endpoint}，body 必须是 `ticket=`（站点对空 body 直接 403，
  *      头 Accept: application/json + X-Requested-With: XMLHttpRequest
  *      → { success:true, sources:[{src,type,size,label}], defaultQuality }
  *   4. 播放：src 是站点相对路径，站内 302 到带签名的 R2 mp4（1 小时有效，支持 Range）
@@ -16,7 +17,7 @@
 export const meta = {
   id: 'javtiful.source',
   name: 'Javtiful',
-  version: '1.1.0',
+  version: '1.2.0',
   protocol: 1,
   kind: 'source',
   description: 'Javtiful（javtiful.com）：分区目录（有码/无码/减码/最新 + 分类/频道/女优）、搜索、详情与签名 MP4 播放。',
@@ -121,8 +122,9 @@ export default hg => {
     const doc = await fetchHtml(`/zh/video/${encodeURIComponent(mediaId)}`, ctx, 0);
     const conf = watchConfig(doc);
     const endpoint = text(conf && conf.playback && conf.playback.endpoint);
+    // 站点已改为「endpoint 里自带 token，POST 空 body」；老页面还带 ticket，那就一起带上。
     let ticket = text(conf && conf.playback && conf.playback.ticket);
-    if (!endpoint || !ticket) throw new hg.PluginError('CONTENT_LOCKED', '页面没有取址票据，可能该片需要登录或已下架');
+    if (!endpoint) throw new hg.PluginError('CONTENT_LOCKED', '页面没有取址入口，可能该片需要登录或已下架');
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await hg.http.fetch({
@@ -134,6 +136,7 @@ export default hg => {
           'X-Requested-With': 'XMLHttpRequest',
           Referer: abs(`/zh/video/${encodeURIComponent(mediaId)}`),
         },
+        // 站点对「空 body」直接返回 403；ticket 已经不下发，但仍要发一个 ticket= 参数。
         body: 'ticket=' + encodeURIComponent(ticket),
         responseType: 'json',
         signal: ctx && ctx.signal,

@@ -5,8 +5,8 @@
     {
       "id": "javtiful.source",
       "name": "Javtiful",
-      "version": "1.1.0",
-      "description": "分区 + 分类/频道/女优目录 + 搜索 + 签名 MP4 播放",
+      "version": "1.2.0",
+      "description": "Javtiful（javtiful.com）：分区目录、搜索、详情与签名 MP4 播放；站点已移除取址票据，改用 endpoint token",
       "url": "plugins/javtiful.source.js"
     },
     {
