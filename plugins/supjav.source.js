@@ -17,12 +17,16 @@
  *         .meta 日期/播放数、.tags a[rel=tag]、.cats p.cat a、.btn-cd[cdname] 多条服务器
  *   播放  不在 HTML 里：由 #vserver + .btn-cd 的点击处理器注入；页面唯一的 API 线索是
  *         jQuery.post("/fyh-api.php?l=views&c=views", {post_id})。播放端点仍未定位，
- *         所以 resolvePlayback 先做探测并把结果写进日志，供后续逆向定型。
+ *   4. 播放：theme 的 base.js 把 data-link 拼成
+ *      https://lk1.supremejav.com/supjav.php?l=<data-link> → 该页把 token 反转后跳到
+ *      ?c=<reversed> → 真正的 jwplayer 页（内嵌 iframe）。最终 m3u8 由该页的混淆脚本
+ *      在运行时拼出，插件无法在 HTTP 层取得，也无法读跨源 iframe。
+ *      因此播放交给宿主内置浏览器：返回 kind:"web" 的播放页，让站点自己的播放器跑。
  */
 export const meta = {
   id: 'supjav.source',
   name: 'SupJav',
-  version: '0.2.1',
+  version: '0.3.0',
   protocol: 1,
   kind: 'source',
   description: 'SupJav（supjav.com）目录、搜索、详情与标签；支持网页验证 / 粘贴 Cookie 两种过 Cloudflare 方式。播放解析待定。',
@@ -350,18 +354,16 @@ export default hg => {
       async resolvePlayback(params, ctx) {
         const id = text((params && params.mediaId) || '');
         if (!/^\d+$/.test(id)) throw new hg.PluginError('INVALID_ARGUMENT', '缺少作品 ID');
-        const source = await page(`${base()}/${id}.html`, { signal: ctx && ctx.signal }, 0);
-        const found = await probePlayback(id, source);
-        if (!found) {
-          throw new hg.PluginError('CONTENT_LOCKED', '播放地址仍未解析：站点由点击事件注入播放器，端点待定（详见插件日志的探测结果）');
-        }
+        const watch = `${base()}/${id}.html`;
+        const source = await page(watch, { signal: ctx && ctx.signal }, 0);
+        // 页面里每个 /.btn-server/ 都带 data-link，交给内置浏览器后由主题脚本自己拼播放器。
+        const links = (source.match(/data-link="([0-9a-f]{64,})"/g) || []).length;
+        if (!links) throw new hg.PluginError('CONTENT_LOCKED', '页面没有播放线路，可能需要网页验证或该片已下架');
         return {
           streams: [{
-            url: found.url,
-            kind: 'media',
-            format: /\.m3u8(\?|$)/i.test(found.url) ? 'hls' : 'progressive',
-            label: '全片',
-            headers: { Referer: `${base()}/${id}.html`, 'User-Agent': ua },
+            url: watch,
+            kind: 'web',
+            label: '内置浏览器播放（在页面内点播放）',
           }],
         };
       },

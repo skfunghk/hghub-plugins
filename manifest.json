@@ -82,8 +82,8 @@
     {
       "id": "supjav.source",
       "name": "SupJav",
-      "version": "0.2.1",
-      "description": "SupJav（supjav.com）目录、搜索、详情；支持网页验证 / 粘贴 Cookie 过 Cloudflare；播放解析待定（成人内容）",
+      "version": "0.3.0",
+      "description": "SupJav（supjav.com）目录/搜索/详情；网页验证过 Cloudflare；播放交宿主内置浏览器（站点播放器在页面内，m3u8 由混淆脚本运行时拼出）",
       "url": "plugins/supjav.source.js"
     }
   ]
