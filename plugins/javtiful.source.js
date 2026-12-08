@@ -13,14 +13,15 @@
  *   4. 播放：src 是站点相对路径，站内 302 到 https://cdn.jav.si/v/token=…
  *      —— 该 CDN 由 Cloudflare 机器人管理挡非浏览器客户端：同一个 token，
  *      浏览器（Plyr/hls 子资源请求）206 video/mp4，curl / reqwest 一律 403。
- *      所以插件不把 src 交给宿主播放器，而是给出 external 播放页，由系统浏览器打开。
+ *      所以插件给出 kind:"web" 的播放页，宿主用内置 WebView 打开，
+ *      让站点自己的 Plyr + hls.js 出流；不经过宿主 HTTP 客户端。
  *
  * 站点不用 Cloudflare 托管挑战，也不需要登录；cookie 由宿主 Cookie 罐自动维护。
  */
 export const meta = {
   id: 'javtiful.source',
   name: 'Javtiful',
-  version: '1.3.0',
+  version: '1.4.0',
   protocol: 1,
   kind: 'source',
   description: 'Javtiful（javtiful.com）：分区目录（有码/无码/减码/最新 + 分类/频道/女优）、搜索、详情与签名 MP4 播放。',
@@ -287,9 +288,8 @@ export default hg => {
         return {
           streams: [{
             url: abs(`/zh/video/${encodeURIComponent(mediaId)}`),
-            kind: 'external',
-            label: '在浏览器播放',
-            external: { mime: 'text/html' },
+            kind: 'web',
+            label: '内置浏览器播放',
           }],
         };
       },
