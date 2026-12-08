@@ -10,14 +10,17 @@
  *   3. 取址：POST {playback.endpoint}，body 必须是 `ticket=`（站点对空 body 直接 403，
  *      头 Accept: application/json + X-Requested-With: XMLHttpRequest
  *      → { success:true, sources:[{src,type,size,label}], defaultQuality }
- *   4. 播放：src 是站点相对路径，站内 302 到带签名的 R2 mp4（1 小时有效，支持 Range）
+ *   4. 播放：src 是站点相对路径，站内 302 到 https://cdn.jav.si/v/token=…
+ *      —— 该 CDN 由 Cloudflare 机器人管理挡非浏览器客户端：同一个 token，
+ *      浏览器（Plyr/hls 子资源请求）206 video/mp4，curl / reqwest 一律 403。
+ *      所以插件不把 src 交给宿主播放器，而是给出 external 播放页，由系统浏览器打开。
  *
  * 站点不用 Cloudflare 托管挑战，也不需要登录；cookie 由宿主 Cookie 罐自动维护。
  */
 export const meta = {
   id: 'javtiful.source',
   name: 'Javtiful',
-  version: '1.2.0',
+  version: '1.3.0',
   protocol: 1,
   kind: 'source',
   description: 'Javtiful（javtiful.com）：分区目录（有码/无码/减码/最新 + 分类/频道/女优）、搜索、详情与签名 MP4 播放。',
@@ -278,36 +281,19 @@ export default hg => {
       async resolvePlayback(params, ctx) {
         const mediaId = text(params && params.mediaId);
         if (!/^\d+$/.test(mediaId)) throw new hg.PluginError('INVALID_ARGUMENT', '缺少作品 ID');
+        // 先确认这一集还在、能取址（取不到说明需要登录或已下架），再交给外部播放。
         const sources = await playSources(mediaId, ctx);
-
-        const streams = [];
-        const seen = new Set();
-        for (const src of sources) {
-          const url = abs(text(src && src.src));
-          if (!url || seen.has(url)) continue;
-          seen.add(url);
-          const kind = text(src.type);
-          const stream = {
-            url,
-            kind: 'media',
-            format: /\.m3u8(\?|$)/i.test(url) ? 'hls' : 'progressive',
-            label: text(src.label) || (kind.includes('mp4') ? 'MP4' : '播放'),
-          };
-          const size = Number(src.size);
-          if (Number.isFinite(size) && size > 0) stream.height = size;
-          streams.push(stream);
-        }
-        if (!streams.length) throw new hg.PluginError('CONTENT_LOCKED', '站点没有返回可播放地址');
-
-        // src 里带 expires（秒），交给宿主在过期前刷新。
-        const m = /[?&]expires=(\d{6,})/.exec(streams[0].url);
-        const out = { streams };
-        if (m) {
-          const at = Number(m[1]) * 1000;
-          if (Number.isFinite(at) && at > Date.now()) out.expiresAt = at;
-        }
-        return out;
+        if (!sources.length) throw new hg.PluginError('CONTENT_LOCKED', '站点没有返回可播放地址');
+        return {
+          streams: [{
+            url: abs(`/zh/video/${encodeURIComponent(mediaId)}`),
+            kind: 'external',
+            label: '在浏览器播放',
+            external: { mime: 'text/html' },
+          }],
+        };
       },
+
     },
   };
 };
