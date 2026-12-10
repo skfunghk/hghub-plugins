@@ -5,9 +5,12 @@
  *   1. 列表：/zh/videos?page=N、/zh/search?q=、/zh/{censored|uncensored|reducing-mosaic}
  *      → article.video-card / a.video-card__title / img[data-front-lazy-src]
  *   2. 详情：GET /zh/video/{id}（301 到 /zh/video/{id}/{slug}，宿主自动跟随）
- *      → <script id="watch-config" type="application/json"> 里的 playback.endpoint
- *        （2026-11-29 起站点不再下发 playback.ticket，POST 空 body 即可）
- *   3. 取址：POST {playback.endpoint}，body 必须是 `ticket=`（站点对空 body 直接 403，
+ *      → <script id="watch-config" type="application/json"> 的 playback
+ *   3. 取址：站点在两个变体之间轮换（同一部片不同时间抓到的页面不一样）：
+ *        变体 A：playback.endpoint = /playback/token=<128hex>，POST 空 body 也要带 `ticket=`；
+ *        变体 B：只有 playback.ticket，端点按站点 watch.js 的公式算：
+ *                /video/<videoId>/playback，POST `ticket=<ticket>`（且必须带上页面刚下发的会话 Cookie）。
+ *      两个变体都对空 body 返回 419/403，所以 body 恒定带 `ticket=`，
  *      头 Accept: application/json + X-Requested-With: XMLHttpRequest
  *      → { success:true, sources:[{src,type,size,label}], defaultQuality }
  *   4. 播放：src 是站点相对路径，站内 302 到 https://cdn.jav.si/v/token=…
@@ -22,7 +25,7 @@
 export const meta = {
   id: 'javtiful.source',
   name: 'Javtiful',
-  version: '1.5.0',
+  version: '1.6.0',
   protocol: 1,
   kind: 'source',
   description: 'Javtiful（javtiful.com）：分区目录（有码/无码/减码/最新 + 分类/频道/女优）、搜索、详情与签名 MP4 播放。',
@@ -126,9 +129,11 @@ export default hg => {
   async function playSources(mediaId, ctx) {
     const doc = await fetchHtml(`/zh/video/${encodeURIComponent(mediaId)}`, ctx, 0);
     const conf = watchConfig(doc);
-    const endpoint = text(conf && conf.playback && conf.playback.endpoint);
-    // 站点已改为「endpoint 里自带 token，POST 空 body」；老页面还带 ticket，那就一起带上。
-    let ticket = text(conf && conf.playback && conf.playback.ticket);
+    const playback = (conf && conf.playback) || {};
+    let ticket = text(playback.ticket);
+    // 变体 B 不带 endpoint，站点自己的 watch.js 就是用这个公式补上的。
+    const videoId = text(conf && conf.videoId) || mediaId;
+    const endpoint = text(playback.endpoint) || (ticket && /^\d+$/.test(videoId) ? `/video/${videoId}/playback` : '');
     if (!endpoint) throw new hg.PluginError('CONTENT_LOCKED', '页面没有取址入口，可能该片需要登录或已下架');
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -141,7 +146,7 @@ export default hg => {
           'X-Requested-With': 'XMLHttpRequest',
           Referer: abs(`/zh/video/${encodeURIComponent(mediaId)}`),
         },
-        // 站点对「空 body」直接返回 403；ticket 已经不下发，但仍要发一个 ticket= 参数。
+        // 两个变体都拒绝空 body；变体 B 必须真的带上 ticket（缺失时发空值会被 419）。
         body: 'ticket=' + encodeURIComponent(ticket),
         responseType: 'json',
         signal: ctx && ctx.signal,
